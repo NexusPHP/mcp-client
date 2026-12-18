@@ -123,7 +123,8 @@ final readonly class AuthorizationCodeGrantStrategy implements GrantStrategyInte
         }
 
         if (! $context->options->skipOfflineAccessConsent && $context->scopes->contains(ScopeSet::OFFLINE_ACCESS)) {
-            $parameters['prompt'] = 'consent';
+            [$endpoint, $prompts] = $this->extractPrompts($endpoint);
+            $parameters['prompt'] = implode(' ', array_unique([...array_diff($prompts, ['none']), 'consent']));
         }
 
         return new AuthorizationRedirect(
@@ -134,6 +135,41 @@ final readonly class AuthorizationCodeGrantStrategy implements GrantStrategyInte
             $pkce,
             $context->scopes,
         );
+    }
+
+    /**
+     * Splits the `prompt` values out of the endpoint's query (OIDC Core §3.1.2.1).
+     *
+     * @return array{string, list<string>} the endpoint without `prompt`, and the values it carried
+     */
+    private function extractPrompts(string $endpoint): array
+    {
+        $position = strpos($endpoint, '?');
+
+        if (false === $position) {
+            return [$endpoint, []];
+        }
+
+        $pairs = [];
+        $prompts = [];
+
+        foreach (explode('&', substr($endpoint, $position + 1)) as $pair) {
+            $name = explode('=', $pair)[0];
+
+            if (urldecode($name) !== 'prompt') {
+                $pairs[] = $pair;
+
+                continue;
+            }
+
+            foreach (explode(' ', urldecode(substr($pair, \strlen($name) + 1))) as $value) {
+                if ('' !== $value) {
+                    $prompts[] = $value;
+                }
+            }
+        }
+
+        return [substr($endpoint, 0, $position).([] === $pairs ? '' : '?'.implode('&', $pairs)), $prompts];
     }
 
     /**
